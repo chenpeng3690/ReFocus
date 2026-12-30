@@ -101,38 +101,38 @@ object FreezeBackend {
             }.getOrElse { ShellOut(-1, "", it.message ?: "执行异常") }
         }
 
-    /** 查询当前被禁用的包集合（只读）；后端不可用返回 null */
-    suspend fun listDisabled(kind: Kind): Set<String>? {
+    /** 查询单个包当前是否处于系统 suspend（冻结）状态；无法校验返回 null */
+    suspend fun isSuspended(kind: Kind, pkg: String): Boolean? {
         if (kind == Kind.NONE) return null
-        val out = exec(null, kind, "pm list packages -d --user $userId")
-        if (out.code != 0 && out.out.isBlank()) return null
-        val set = out.out.lineSequence()
-            .map { it.trim() }
-            .filter { it.startsWith("package:") }
-            .map { it.removePrefix("package:").trim() }
-            .filter { it.isNotEmpty() }
-            .toSet()
-        return set
+        val out = exec(null, kind, "dumpsys package $pkg")
+        if (out.code != 0 || !out.out.contains("Package [$pkg]")) return null
+        val userIdx = out.out.indexOf("User $userId:")
+        if (userIdx < 0) return null
+        val line = out.out.substring(userIdx).lineSequence().firstOrNull() ?: return null
+        return Regex("suspended=(true|false)").find(line)?.groupValues?.get(1)?.toBoolean() ?: false
     }
 
+    /**
+     * 冻结应用：使用系统 suspend（应用保留在桌面、图标变灰且无法打开），
+     * 不再使用 disable-user（会把图标从桌面隐藏）。冻结前先 force-stop 结束进程。
+     */
     suspend fun freeze(context: Context, kind: Kind, pkg: String): Result {
         if (!AppProtection.packageNameValid(pkg)) return Result.Fail("非法包名")
         if (kind == Kind.NONE) return Result.Fail("后端不可用")
-        val cmd = "am force-stop $pkg; pm disable-user --user $userId $pkg"
+        val cmd = "am force-stop $pkg; pm suspend --user $userId $pkg"
         val out = exec(context, kind, cmd)
-        val ok = out.out.contains("disabled", ignoreCase = true) || out.code == 0
-        val disabled = listDisabled(kind)
-        return if (ok && disabled?.contains(pkg) == true) Result.Ok
+        return if (isSuspended(kind, pkg) == true) Result.Ok
         else Result.Fail(out.err.ifBlank { out.out }.trim().ifEmpty { "冻结校验失败" }.take(120))
     }
 
+    /** 解冻应用：撤销 suspend 状态，桌面图标恢复正常、可重新打开 */
     suspend fun unfreeze(context: Context, kind: Kind, pkg: String): Result {
         if (!AppProtection.packageNameValid(pkg)) return Result.Fail("非法包名")
         if (kind == Kind.NONE) return Result.Fail("后端不可用")
-        val out = exec(context, kind, "pm enable --user $userId $pkg")
-        val disabled = listDisabled(kind)
-        if (disabled == null) return Result.Fail("无法校验解冻结果")
-        return if (!disabled.contains(pkg)) Result.Ok
+        val out = exec(context, kind, "pm unsuspend --user $userId $pkg")
+        val suspended = isSuspended(kind, pkg)
+        if (suspended == null) return Result.Fail("无法校验解冻结果")
+        return if (!suspended) Result.Ok
         else Result.Fail(out.err.ifBlank { out.out }.trim().ifEmpty { "解冻校验失败" }.take(120))
     }
 }

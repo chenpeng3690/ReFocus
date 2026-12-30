@@ -1,4 +1,4 @@
-# ReFocus 2.2.1（MIUIx 风格 · Release）
+# ReFocus 2.3（MIUIx 风格 · Release）
 
 按 `ReFocus-MIUIx-UI.html`（浅色）/ `ReFocus-MIUIx-UI-Dark.html`（深色）界面稿重建的 Android 应用：通过 Root 或 Shizuku 冻结应用，控制单次使用时长，支持手动冻结、冻结计划、三档提前解冻门槛；首页与通知栏下拉均可实时看到解冻倒计时。
 
@@ -6,7 +6,7 @@
 
 | 文件 / 目录 | 说明 |
 | --- | --- |
-| `ReFocus-v2.2.1-release.apk` | 可直接安装的 release APK（R8 混淆 + 资源压缩，约 1 MB，v2 签名） |
+| `ReFocus-v2.3.0-release.apk` | 可直接安装的 release APK（R8 混淆 + 资源压缩，约 1 MB，v2 签名） |
 | `ReFocus-产品与技术设计方案.md` | 产品与技术设计文档（v0.7） |
 | `ReFocus-MIUIx-UI.html` / `ReFocus-MIUIx-UI-Dark.html` | 界面稿（可切换主题，含倒计时演示） |
 | `app/src/main/java/com/refocus/app/` | 应用源码 |
@@ -17,7 +17,7 @@
 - `data/`：`Models`、`GuardStore`（SQLite，13 张表）、`SettingsStore`
 - `core/`：
   - `GuardEngine`：单写者串行队列（Mutex），负责会话、租约、周期、计划发生、锁定期、紧急解冻、备份恢复与通知/浮窗调度
-  - `FreezeBackend`：Root / Shizuku 双后端，执行后校验 `pm list packages -d`
+  - `FreezeBackend`：Root / Shizuku 双后端，使用系统 `pm suspend` / `pm unsuspend` 冻结与解冻（桌面图标保留、仅变灰无法打开，不隐藏应用），执行后用 `dumpsys package` 校验 `suspended` 状态
   - `AlarmScheduler` + `EventReceiver` / `BootReceiver` / `ActionReceiver`：闹钟事件、开机对账、通知动作
   - `OverlayController`：经典 View 实现的系统浮层（底部卡片时长选择、已冻结拦截遮罩）
   - `NotificationHelper`：全部通知均为自定义 RemoteViews 卡片（与应用同款圆角、配色与图标）：冻结倒计时（展开显示逐应用 Chronometer 倒计时与进度）、最后一分钟提醒、延迟解冻申请、结果/告警
@@ -59,7 +59,7 @@ export PATH=$JAVA_HOME/bin:$PATH
 ## 安装与首次配置
 
 ```bash
-/home/chenpeng/Android/Sdk/platform-tools/adb install -r ReFocus-v2.2.1-release.apk
+/home/chenpeng/Android/Sdk/platform-tools/adb install -r ReFocus-v2.3.0-release.apk
 ```
 
 首次打开进入引导页，按顺序完成：
@@ -100,4 +100,5 @@ export PATH=$JAVA_HOME/bin:$PATH
 - Android 14 起系统允许用户划掉 `ongoing` 的冻结倒计时通知；划掉后将在下一次冻结状态变化时重新出现；最后一分钟提醒与延迟解冻通知不受影响。
 - 最后一分钟只发通知，不再实现系统悬浮倒计时胶囊。
 - 折叠态通知卡片采用双行内容与最小高度 56dp（接近系统普通通知），避免 MIUI 的大圆角把矮卡片压成胶囊状。
+- 冻结采用系统 `pm suspend`（Android 8+）：应用仍留在桌面，图标变灰且无法打开，不会像 `pm disable-user` 那样从桌面消失；解冻用 `pm unsuspend`。若其他应用已 suspend 该应用，ReFocus 不接管也不代为解冻。
 - 应用不申请网络权限，全部数据保存在本机 SQLite / SharedPreferences。

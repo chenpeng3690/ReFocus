@@ -403,7 +403,7 @@ private fun ManualFreezeTab(
                 modifier = Modifier.fillMaxWidth(), enabled = selected.isNotEmpty()
             )
             RcText(
-                "已选应用若正在限时使用，会立即结束会话并冻结；被冻结应用在冻结期间收不到消息、闹钟不响、桌面图标消失，解冻后恢复。",
+                "已选应用若正在限时使用，会立即结束会话并冻结；冻结后桌面图标保留但变灰、无法打开，也收不到消息与提醒，解冻后恢复。",
                 11.sp, c.text3, modifier = Modifier.padding(horizontal = 4.dp)
             )
             Spacer(Modifier.height(18.dp))
@@ -413,7 +413,7 @@ private fun ManualFreezeTab(
     if (confirmFirstFreeze) {
         RcDialog(
             title = "冻结说明",
-            message = "冻结后应用会从桌面隐藏，期间收不到消息、闹钟不响、小部件可能消失；应用数据会保留，到点自动解冻后恢复。",
+            message = "冻结后应用仍留在桌面，图标会变灰且无法打开，期间收不到消息与提醒；应用数据会保留，到点自动解冻后恢复。",
             confirmText = "我知道了并冻结", dismissText = "取消",
             onConfirm = {
                 confirmFirstFreeze = false

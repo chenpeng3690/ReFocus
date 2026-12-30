@@ -149,7 +149,6 @@ object GuardEngine {
             }
             return
         }
-        val disabled = FreezeBackend.listDisabled(kind) ?: return
         val now = Clock.now()
         val actual = store.getAllActualFrozen()
         val active = store.getActiveLeases()
@@ -162,7 +161,7 @@ object GuardEngine {
                 store.settleRecordsForPackage(pkg, now)
                 continue
             }
-            val isDisabled = disabled.contains(pkg)
+            val isDisabled = FreezeBackend.isSuspended(kind, pkg) ?: continue
             val leases = store.getActiveLeasesForPackage(pkg)
             val wasActual = store.getActualFrozen(pkg)
             when {
@@ -249,9 +248,8 @@ object GuardEngine {
         val wasActual = store.getActualFrozen(pkg)
         val otherLeases = store.getActiveLeasesForPackage(pkg).filter { it.id != cur.id }
         if (!wasActual && otherLeases.isEmpty()) {
-            val disabled = FreezeBackend.listDisabled(kind)
-            if (disabled?.contains(pkg) == true) {
-                store.updateLeaseStatus(cur.id, LeaseStatus.CANCELLED, endedAt = now, lastError = "已被其他方式禁用")
+            if (FreezeBackend.isSuspended(kind, pkg) == true) {
+                store.updateLeaseStatus(cur.id, LeaseStatus.CANCELLED, endedAt = now, lastError = "已被其他方式暂停")
                 return false
             }
         }
