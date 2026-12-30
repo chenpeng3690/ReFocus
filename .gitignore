@@ -1,35 +1,42 @@
-# Gradle files
+# Gradle / build
 .gradle/
 build/
+app/build/
+app/release/
 .kotlin/
 
-# Local configuration file (sdk path, etc)
+# Local configuration (sdk path, signing passwords)
 local.properties
+keystore.properties
+*.jks
+*.keystore
 
-# Log/OS Files
+# Signing key kept locally
+refocus-release.jks
+
+# Logs / OS
 *.log
+.DS_Store
+*.swp
+*.hprof
 
-# Android Studio generated files and folders
+# Android Studio
 captures/
 .externalNativeBuild/
 .cxx/
-*.aab
-*.apk
-output-metadata.json
-
-# IntelliJ
 *.iml
 .idea/
 misc.xml
 deploymentTargetDropDown.xml
 render.experimental.xml
 
-# Keystore files
-*.jks
-*.keystore
+# Artifacts
+*.apk
+*.aab
+output-metadata.json
 
-# Google Services (e.g. APIs or Firebase)
+# Google services
 google-services.json
 
-# Android Profiling
-*.hprof
+# Project logs
+.workbuddy/

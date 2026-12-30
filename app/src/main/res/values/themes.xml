@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.Refocus" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/rc_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorAccent">@color/rc_blue</item>
+    </style>
+</resources>

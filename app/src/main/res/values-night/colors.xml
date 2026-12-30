@@ -1,0 +1,17 @@
+<resources>
+    <color name="rc_bg">#0C0E13</color>
+    <color name="rc_blue">#4C8DFF</color>
+    <color name="notif_text">#F2F4F9</color>
+    <color name="notif_text_2">#A7B0BF</color>
+    <color name="notif_text_3">#7D8899</color>
+    <color name="notif_blue">#82B0FF</color>
+    <color name="notif_track">#2A2F3A</color>
+    <color name="notif_amber">#F5A93B</color>
+    <color name="notif_amber_text">#F3D09B</color>
+    <color name="notif_amber_text_2">#C9A268</color>
+    <color name="notif_fill">#262B36</color>
+    <color name="notif_red">#FF7070</color>
+    <color name="notif_red_soft">#24FF7070</color>
+    <color name="notif_line">#14FFFFFF</color>
+    <color name="notif_white">#FFFFFF</color>
+</resources>

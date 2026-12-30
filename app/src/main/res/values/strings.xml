@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">ReFocus</string>
+    <string name="accessibility_desc">用于识别当前前台应用：打开受管应用时显示时长选择，拦截仍处于冻结中的应用。</string>
+</resources>
