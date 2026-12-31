@@ -33,16 +33,17 @@ class GuardStore(context: Context) : SQLiteOpenHelper(context.applicationContext
 
     private fun seedPresets(db: SQLiteDatabase) {
         val now = System.currentTimeMillis()
-        val usage = listOf(10 to false, 15 to true, 20 to false, 30 to false, 45 to false)
-        val freeze = listOf(10 to false, 20 to true, 30 to false, 60 to false)
-        usage.forEachIndexed { i, (m, def) ->
+        // 不再设置“默认项”，当前选中项由用户最近一次选择决定
+        val usage = listOf(10, 15, 20, 30, 45)
+        val freeze = listOf(10, 20, 30, 60)
+        usage.forEachIndexed { i, m ->
             db.insert("presets", null, ContentValues().apply {
-                put("kind", PresetKind.USAGE.name); put("minutes", m); put("is_default", if (def) 1 else 0); put("sort_order", i)
+                put("kind", PresetKind.USAGE.name); put("minutes", m); put("is_default", 0); put("sort_order", i)
             })
         }
-        freeze.forEachIndexed { i, (m, def) ->
+        freeze.forEachIndexed { i, m ->
             db.insert("presets", null, ContentValues().apply {
-                put("kind", PresetKind.FREEZE.name); put("minutes", m); put("is_default", if (def) 1 else 0); put("sort_order", i)
+                put("kind", PresetKind.FREEZE.name); put("minutes", m); put("is_default", 0); put("sort_order", i)
             })
         }
     }
@@ -82,7 +83,8 @@ class GuardStore(context: Context) : SQLiteOpenHelper(context.applicationContext
     fun getPresets(kind: PresetKind): List<Preset> {
         val c = readableDatabase.query("presets", null, "kind=?", arrayOf(kind.name), null, null, "sort_order ASC, minutes ASC")
         return c.mapAll {
-            Preset(it.getLong(0), PresetKind.valueOf(it.getString(1)), it.getInt(2), it.getInt(3) == 1, it.getInt(4))
+            // 列顺序：id, kind, minutes, is_default(已废弃), sort_order
+            Preset(it.getLong(0), PresetKind.valueOf(it.getString(1)), it.getInt(2), it.getInt(4))
         }
     }
 
@@ -93,11 +95,9 @@ class GuardStore(context: Context) : SQLiteOpenHelper(context.applicationContext
         val d = writableDatabase
         val c = d.rawQuery("SELECT MIN(sort_order), (SELECT COUNT(*) FROM presets WHERE kind=?) FROM presets WHERE kind=?", arrayOf(kind.name, kind.name))
         var order = 0
-        var count = 0
-        c.use { if (it.moveToFirst()) { order = if (it.isNull(0)) 0 else it.getInt(0) + 1; count = it.getInt(1) } }
-        val makeDefault = count == 0
+        c.use { if (it.moveToFirst()) { order = if (it.isNull(0)) 0 else it.getInt(0) + 1 } }
         return d.insert("presets", null, listOf(
-            "kind" to kind.name, "minutes" to minutes, "is_default" to makeDefault, "sort_order" to order
+            "kind" to kind.name, "minutes" to minutes, "is_default" to 0, "sort_order" to order
         ).values())
     }
 
@@ -105,33 +105,20 @@ class GuardStore(context: Context) : SQLiteOpenHelper(context.applicationContext
         writableDatabase.update("presets", listOf("minutes" to minutes).values(), "id=?", arrayOf(id.toString()))
     }
 
-    /** 删除预设；若删除的是默认项，则列表顺序中的第一个剩余项成为默认。返回 false 表示仅剩一项禁止删除 */
+    /** 删除预设；至少保留一个时长，返回 false 表示仅剩一项禁止删除 */
     fun deletePreset(id: Long): Boolean {
         val d = writableDatabase
-        val c = d.rawQuery("SELECT kind, is_default, sort_order FROM presets WHERE id=?", arrayOf(id.toString()))
+        val c = d.rawQuery("SELECT kind FROM presets WHERE id=?", arrayOf(id.toString()))
         var kind: String? = null
-        var wasDefault = false
-        c.use { if (it.moveToFirst()) { kind = it.getString(0); wasDefault = it.getInt(1) == 1 } }
+        c.use { if (it.moveToFirst()) kind = it.getString(0) }
         if (kind == null) return true
         val countC = d.rawQuery("SELECT COUNT(*) FROM presets WHERE kind=?", arrayOf(kind))
         var count = 0
         countC.use { if (it.moveToFirst()) count = it.getInt(0) }
         if (count <= 1) return false
         d.delete("presets", "id=?", arrayOf(id.toString()))
-        if (wasDefault) {
-            val next = d.rawQuery("SELECT id FROM presets WHERE kind=? ORDER BY sort_order ASC, minutes ASC LIMIT 1", arrayOf(kind))
-            next.use { if (it.moveToFirst()) d.update("presets", listOf("is_default" to true).values(), "id=?", arrayOf(it.getLong(0).toString())) }
-        }
         return true
     }
-
-    fun setDefaultPreset(kind: PresetKind, id: Long) {
-        val d = writableDatabase
-        d.update("presets", listOf("is_default" to false).values(), "kind=?", arrayOf(kind.name))
-        d.update("presets", listOf("is_default" to true).values(), "id=?", arrayOf(id.toString()))
-    }
-
-    fun defaultPreset(kind: PresetKind): Preset? = getPresets(kind).firstOrNull { it.isDefault }
 
     // ---------------- monitored apps ----------------
     fun getMonitored(enabledOnly: Boolean = false): List<String> {

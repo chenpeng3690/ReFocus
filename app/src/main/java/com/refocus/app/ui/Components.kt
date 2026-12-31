@@ -33,6 +33,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -49,6 +50,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -209,6 +212,18 @@ fun RcSwitch(
 }
 
 // ---------------- chips / buttons ----------------
+/** 把长按判定的阈值调长（默认系统 500ms 容易误触），只影响包裹内容的点击手势 */
+@Composable
+private fun LongerLongPress(content: @Composable () -> Unit) {
+    val base = LocalViewConfiguration.current
+    val config = remember(base) {
+        object : ViewConfiguration by base {
+            override val longPressTimeoutMillis: Long = 650L
+        }
+    }
+    CompositionLocalProvider(LocalViewConfiguration provides config) { content() }
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun RcChip(
@@ -227,19 +242,21 @@ fun RcChip(
         muted -> BorderStroke(1.dp, c.line)
         else -> BorderStroke(1.dp, c.line)
     }
-    Row(
-        modifier = modifier.height(height).clip(RoundedCornerShape(height / 2)).background(bg).border(border, RoundedCornerShape(height / 2))
-            .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick).padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        Text(
-            text, color = if (selected) c.blueDeep else if (muted) c.muted else c.textStrong,
-            fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1
-        )
-        if (suffix != null) {
-            Spacer(Modifier.width(4.dp))
-            Text(suffix, color = if (selected) c.blueDeep.copy(alpha = 0.8f) else c.muted2, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+    LongerLongPress {
+        Row(
+            modifier = modifier.height(height).clip(RoundedCornerShape(height / 2)).background(bg).border(border, RoundedCornerShape(height / 2))
+                .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text, color = if (selected) c.blueDeep else if (muted) c.muted else c.textStrong,
+                fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1
+            )
+            if (suffix != null) {
+                Spacer(Modifier.width(4.dp))
+                Text(suffix, color = if (selected) c.blueDeep.copy(alpha = 0.8f) else c.muted2, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }

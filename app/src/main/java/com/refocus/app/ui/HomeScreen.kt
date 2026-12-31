@@ -125,7 +125,7 @@ fun HomeScreen(
         val label = AppProtection.appLabel(context, pkg)
         RcDialog(
             title = "立即冻结 $label？",
-            message = "将结束本次使用，并按默认冻结时长冻结；之后可在首页使用紧急解冻（受当前门槛限制）。",
+            message = "将结束本次使用，并按上次选择的冻结时长冻结；之后可在首页使用紧急解冻（受当前门槛限制）。",
             confirmText = "立即冻结", onConfirm = {
                 pendingFreezePkg = null
                 vm.action { GuardEngine.freezeNow(pkg) }

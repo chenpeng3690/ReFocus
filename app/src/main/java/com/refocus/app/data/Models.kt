@@ -6,7 +6,6 @@ data class Preset(
     val id: Long,
     val kind: PresetKind,
     val minutes: Int,
-    val isDefault: Boolean,
     val sortOrder: Int
 )
 
@@ -128,7 +127,13 @@ data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val backendPref: BackendPref = BackendPref.AUTO,
     val onboardingDone: Boolean = false,
-    val freezeConfirmShown: Boolean = false
+    val freezeConfirmShown: Boolean = false,
+    /** 最近一次选择的使用时长（分钟），下次打开受管应用默认选中它；不再有“默认项”概念 */
+    val lastUsageMinutes: Int = 15,
+    /** 最近一次选择的冻结时长（分钟），手动冻结与限时到期冻结都沿用它 */
+    val lastFreezeMinutes: Int = 20,
+    /** 最近一次套用的手动冻结名单 ID（0 表示没有） */
+    val lastFreezeListId: Long = 0L
 )
 
 enum class LockKind { NONE, WARN_PRELOCK, ACTIVE }
@@ -201,4 +206,14 @@ data class Snapshot(
 ) {
     val locked: Boolean get() = lockKind != LockKind.NONE
     val hasFreeze: Boolean get() = frozenApps.isNotEmpty() || activeLeases.isNotEmpty()
+
+    /** 当前应选中的使用时长：最近一次选择仍在预设里就用它，否则退回第一个预设 */
+    fun resolvedUsageMinutes(): Int =
+        presetsUsage.firstOrNull { it.minutes == settings.lastUsageMinutes }?.minutes
+            ?: presetsUsage.firstOrNull()?.minutes ?: 15
+
+    /** 当前应选中的冻结时长：最近一次选择仍在预设里就用它，否则退回第一个预设 */
+    fun resolvedFreezeMinutes(): Int =
+        presetsFreeze.firstOrNull { it.minutes == settings.lastFreezeMinutes }?.minutes
+            ?: presetsFreeze.firstOrNull()?.minutes ?: 20
 }

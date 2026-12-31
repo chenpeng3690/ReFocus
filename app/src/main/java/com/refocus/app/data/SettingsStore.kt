@@ -21,7 +21,10 @@ class SettingsStore(context: Context) {
             BackendPref.valueOf(sp.getString(KEY_BACKEND, BackendPref.AUTO.name)!!)
         }.getOrDefault(BackendPref.AUTO),
         onboardingDone = sp.getBoolean(KEY_ONBOARDING, false),
-        freezeConfirmShown = sp.getBoolean(KEY_CONFIRM_SHOWN, false)
+        freezeConfirmShown = sp.getBoolean(KEY_CONFIRM_SHOWN, false),
+        lastUsageMinutes = sp.getInt(KEY_LAST_USAGE, 15),
+        lastFreezeMinutes = sp.getInt(KEY_LAST_FREEZE, 20),
+        lastFreezeListId = sp.getLong(KEY_LAST_FREEZE_LIST, 0L)
     )
 
     fun setEarlyUnfreezeMode(mode: EarlyUnfreezeMode) = sp.edit().putString(KEY_MODE, mode.name).apply()
@@ -32,6 +35,9 @@ class SettingsStore(context: Context) {
     fun setBackendPref(pref: BackendPref) = sp.edit().putString(KEY_BACKEND, pref.name).apply()
     fun setOnboardingDone(done: Boolean) = sp.edit().putBoolean(KEY_ONBOARDING, done).apply()
     fun setFreezeConfirmShown(shown: Boolean) = sp.edit().putBoolean(KEY_CONFIRM_SHOWN, shown).apply()
+    fun setLastUsageMinutes(minutes: Int) = sp.edit().putInt(KEY_LAST_USAGE, minutes).apply()
+    fun setLastFreezeMinutes(minutes: Int) = sp.edit().putInt(KEY_LAST_FREEZE, minutes).apply()
+    fun setLastFreezeListId(id: Long) = sp.edit().putLong(KEY_LAST_FREEZE_LIST, id).apply()
 
     fun setScheduledAlarmCodes(codes: Set<Int>) =
         sp.edit().putStringSet(KEY_ALARM_CODES, codes.map { it.toString() }.toSet()).apply()
@@ -48,6 +54,9 @@ class SettingsStore(context: Context) {
         private const val KEY_BACKEND = "backend_pref"
         private const val KEY_ONBOARDING = "onboarding_done"
         private const val KEY_CONFIRM_SHOWN = "freeze_confirm_shown"
+        private const val KEY_LAST_USAGE = "last_usage_minutes"
+        private const val KEY_LAST_FREEZE = "last_freeze_minutes"
+        private const val KEY_LAST_FREEZE_LIST = "last_freeze_list_id"
         private const val KEY_ALARM_CODES = "scheduled_alarm_codes"
     }
 }

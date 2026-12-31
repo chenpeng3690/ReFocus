@@ -89,7 +89,6 @@ private fun ManagedAppsTab(
     val context = LocalContext.current
     var presetMenu by remember { mutableStateOf<PresetTarget?>(null) }
     var editPreset by remember { mutableStateOf<PresetTarget?>(null) }
-    var inputFor by remember { mutableStateOf<PresetTarget?>(null) }
     var inputKind by remember { mutableStateOf<PresetKind?>(null) }
 
     val todayStart = TimeUtils.startOfDay(now)
@@ -140,21 +139,25 @@ private fun ManagedAppsTab(
                 }
             }
 
-            RcSectionHeader("打开时的时长选项", "点击管理默认项", modifier = Modifier.padding(top = 2.dp))
+            RcSectionHeader("打开时的时长选项", "点击切换 · 长按编辑", modifier = Modifier.padding(top = 2.dp))
             RcCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp)) {
                     val usage = snapshot.presetsUsage
                     PresetGrid(
-                        items = usage.map { "${it.minutes} 分" to if (it.isDefault) "默认" else null },
-                        selectedIndex = usage.indexOfFirst { it.isDefault },
-                        onSelect = { idx -> usage.getOrNull(idx)?.let { presetMenu = PresetTarget(PresetKind.USAGE, it) } },
+                        items = usage.map { "${it.minutes} 分" to null },
+                        selectedIndex = usage.indexOfFirst { it.minutes == snapshot.resolvedUsageMinutes() },
+                        onSelect = { idx ->
+                            usage.getOrNull(idx)?.let { preset ->
+                                vm.actionQuiet { GuardEngine.selectUsageMinutes(preset.minutes) }
+                            }
+                        },
                         onLongPress = { idx -> usage.getOrNull(idx)?.let { presetMenu = PresetTarget(PresetKind.USAGE, it) } },
                         extra = {
                             RcChip("＋ 自定义", onClick = { inputKind = PresetKind.USAGE }, muted = true, modifier = Modifier.fillMaxWidth(), height = 34.dp)
                         }
                     )
                     Spacer(Modifier.height(11.dp))
-                    RcText("长按预设可修改分钟数、设为默认或删除；至少保留一个预设。", 11.sp, c.text3)
+                    RcText("点击切换时长（下次打开仍用这个时长），长按可修改或删除；至少保留一个时长。", 11.sp, c.text3)
                 }
             }
 
@@ -174,8 +177,8 @@ private fun ManagedAppsTab(
 
     presetMenu?.let { target ->
         PresetMenuDialog(
-            target, vm, onDismiss = { presetMenu = null },
-            onEdit = { editPreset = target }, onInput = { inputFor = target }
+            target, vm, canDelete = snapshot.presetsUsage.size > 1, onDismiss = { presetMenu = null },
+            onEdit = { editPreset = target }
         )
     }
     editPreset?.let { target ->
@@ -188,18 +191,6 @@ private fun ManagedAppsTab(
                 if (value == null) showToast(context, "请输入整数分钟")
                 else vm.action { GuardEngine.updatePreset(target.preset, value) }
             }, onDismiss = { editPreset = null }
-        )
-    }
-    inputFor?.let { target ->
-        RcInputDialog(
-            title = "修改时长（${if (target.kind == PresetKind.USAGE) "1–480" else "1–1440"} 分钟）",
-            initial = target.preset.minutes.toString(), number = true,
-            onConfirm = { text ->
-                inputFor = null
-                val value = text.toIntOrNull()
-                if (value == null) showToast(context, "请输入整数分钟")
-                else vm.action { GuardEngine.updatePreset(target.preset, value) }
-            }, onDismiss = { inputFor = null }
         )
     }
     inputKind?.let { kind ->
@@ -218,20 +209,17 @@ private fun ManagedAppsTab(
 
 @Composable
 private fun PresetMenuDialog(
-    target: PresetTarget, vm: AppViewModel, onDismiss: () -> Unit,
-    onEdit: () -> Unit, onInput: () -> Unit
+    target: PresetTarget, vm: AppViewModel, canDelete: Boolean, onDismiss: () -> Unit,
+    onEdit: () -> Unit
 ) {
     val actions = ArrayList<Pair<String, () -> Unit>>()
-    if (!target.preset.isDefault) actions += ("设为默认" to {
-        vm.actionQuiet { GuardEngine.setDefaultPreset(target.preset) }
-    })
     actions += ("修改数值" to onEdit)
-    actions += ("删除" to {
+    if (canDelete) actions += ("删除" to {
         vm.action { GuardEngine.deletePreset(target.preset) }
     })
     RcMenuDialog(
         title = "「${target.preset.minutes} 分钟」预设", actions = actions, onDismiss = onDismiss,
-        dangerIndices = setOf(actions.lastIndex)
+        dangerIndices = if (canDelete) setOf(actions.lastIndex) else emptySet()
     )
 }
 
@@ -243,16 +231,12 @@ private fun ManualFreezeTab(
 ) {
     val c = RcTheme.colors
     val context = LocalContext.current
-    var selected by remember { mutableStateOf(setOf<String>()) }
-    var selectedListId by remember { mutableStateOf<Long?>(null) }
-    var selectedFreezeMinutes by remember {
-        mutableStateOf(snapshot.presetsFreeze.firstOrNull { it.isDefault }?.minutes ?: 20)
-    }
-    LaunchedEffect(snapshot.presetsFreeze) {
-        if (snapshot.presetsFreeze.none { it.minutes == selectedFreezeMinutes }) {
-            selectedFreezeMinutes = snapshot.presetsFreeze.firstOrNull { it.isDefault }?.minutes
-                ?: snapshot.presetsFreeze.firstOrNull()?.minutes ?: 20
-        }
+    val initialList = snapshot.freezeLists.firstOrNull { it.id == snapshot.settings.lastFreezeListId }
+    var selected by remember { mutableStateOf(initialList?.packages?.toSet() ?: emptySet()) }
+    var selectedListId by remember { mutableStateOf(initialList?.id) }
+    var selectedFreezeMinutes by remember { mutableStateOf(snapshot.resolvedFreezeMinutes()) }
+    LaunchedEffect(snapshot.presetsFreeze, snapshot.settings.lastFreezeMinutes) {
+        selectedFreezeMinutes = snapshot.resolvedFreezeMinutes()
     }
     var listMenu by remember { mutableStateOf<FreezeList?>(null) }
     var renameList by remember { mutableStateOf<FreezeList?>(null) }
@@ -278,7 +262,12 @@ private fun ManualFreezeTab(
             selected = list.packages.toSet()
             selectedListId = list.id
             pendingSelectListName = null
+            vm.actionQuiet { GuardEngine.selectFreezeList(list.id) }
         }
+    }
+    // 当前选中的名单被删除时清理选中状态（最近名单在进入页面时由 remember 自动套用）
+    LaunchedEffect(snapshot.freezeLists) {
+        if (selectedListId != null && snapshot.freezeLists.none { it.id == selectedListId }) selectedListId = null
     }
 
     fun startNewList() {
@@ -310,6 +299,7 @@ private fun ManualFreezeTab(
                         onClick = {
                             selected = list.packages.toSet()
                             selectedListId = list.id
+                            vm.actionQuiet { GuardEngine.selectFreezeList(list.id) }
                         },
                         onLongClick = { listMenu = list }
                     )
@@ -330,8 +320,12 @@ private fun ManualFreezeTab(
                     SmallPillButton(if (selected.isEmpty()) "选择应用" else "更换", c.blueDeep, c.blueSoft) {
                         val snapshotSelected = selected.toSet()
                         onPickApps("选择应用", "勾选本次要冻结的应用 · 已选应用默认置顶", selected.toList(), "确定") { picked ->
+                            val matchedListId = selectedList?.id?.takeIf { selectedList.packages.toSet() == picked.toSet() }
                             selected = picked.toSet()
-                            selectedListId = selectedList?.id?.takeIf { selectedList.packages.toSet() == picked.toSet() }
+                            selectedListId = matchedListId
+                            if (selectedList != null && matchedListId == null) {
+                                vm.actionQuiet { GuardEngine.selectFreezeList(null) }
+                            }
                             if (picked == snapshotSelected) return@onPickApps
                         }
                     }
@@ -346,7 +340,10 @@ private fun ManualFreezeTab(
                         Row(
                             Modifier.fillMaxWidth().padding(top = 9.dp).clickable {
                                 selected = selected - pkg
-                                if (selectedList != null && selectedList.packages.toSet() != selected) selectedListId = null
+                                if (selectedList != null && selectedList.packages.toSet() != selected) {
+                                    selectedListId = null
+                                    vm.actionQuiet { GuardEngine.selectFreezeList(null) }
+                                }
                             },
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -372,11 +369,11 @@ private fun ManualFreezeTab(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         row.forEach { preset ->
                             RcChip(
-                                text = "${preset.minutes} 分", suffix = if (preset.isDefault) "默认" else null,
+                                text = "${preset.minutes} 分", suffix = null,
                                 selected = preset.minutes == selectedFreezeMinutes,
                                 onClick = {
                                     selectedFreezeMinutes = preset.minutes
-                                    presetMenu = PresetTarget(PresetKind.FREEZE, preset)
+                                    vm.actionQuiet { GuardEngine.selectFreezeMinutes(preset.minutes) }
                                 },
                                 onLongClick = { presetMenu = PresetTarget(PresetKind.FREEZE, preset) },
                                 modifier = Modifier.weight(1f)
@@ -455,6 +452,7 @@ private fun ManualFreezeTab(
                         if (res == null) {
                             selected = picked.toSet()
                             selectedListId = list.id
+                            vm.actionQuiet { GuardEngine.selectFreezeList(list.id) }
                         }
                     }) { GuardEngine.saveFreezeList(list.id, list.name, picked) }
                 }
@@ -469,10 +467,13 @@ private fun ManualFreezeTab(
     }
     presetMenu?.let { target ->
         val actions = ArrayList<Pair<String, () -> Unit>>()
-        if (!target.preset.isDefault) actions += ("设为默认" to { vm.actionQuiet { GuardEngine.setDefaultPreset(target.preset) } })
         actions += ("修改数值" to { editPreset = target })
-        actions += ("删除" to { vm.action { GuardEngine.deletePreset(target.preset) } })
-        RcMenuDialog("「${target.preset.minutes} 分钟」预设", actions, onDismiss = { presetMenu = null }, dangerIndices = setOf(actions.lastIndex))
+        val canDelete = snapshot.presetsFreeze.size > 1
+        if (canDelete) actions += ("删除" to { vm.action { GuardEngine.deletePreset(target.preset) } })
+        RcMenuDialog(
+            "「${target.preset.minutes} 分钟」预设", actions, onDismiss = { presetMenu = null },
+            dangerIndices = if (canDelete) setOf(actions.lastIndex) else emptySet()
+        )
     }
     editPreset?.let { target ->
         RcInputDialog(
@@ -491,7 +492,10 @@ private fun ManualFreezeTab(
                 val v = text.toIntOrNull()
                 if (v != null) vm.action {
                     val r = GuardEngine.addPreset(PresetKind.FREEZE, v)
-                    if (r == null) selectedFreezeMinutes = v
+                    if (r == null) {
+                        selectedFreezeMinutes = v
+                        GuardEngine.selectFreezeMinutes(v)
+                    }
                     r
                 }
             }, onDismiss = { addFreezeMin = false }

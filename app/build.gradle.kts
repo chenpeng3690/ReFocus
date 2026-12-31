@@ -18,8 +18,8 @@ android {
         applicationId = "com.refocus.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "2.3.0"
+        versionCode = 10
+        versionName = "2.4.1"
         // 应用为纯中文界面，只保留中文资源，去掉 AndroidX 自带的其它语言翻译
         resourceConfigurations += listOf("zh")
     }

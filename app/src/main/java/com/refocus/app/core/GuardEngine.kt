@@ -94,19 +94,31 @@ object GuardEngine {
                 val range = if (preset.kind == PresetKind.USAGE) 1..480 else 1..1440
                 if (minutes !in range) return false
                 if (store.getPresets(preset.kind).any { it.id != preset.id && it.minutes == minutes }) return false
+                val old = preset.minutes
                 store.updatePresetMinutes(preset.id, minutes)
+                if (preset.kind == PresetKind.USAGE && prefs.read().lastUsageMinutes == old) prefs.setLastUsageMinutes(minutes)
+                if (preset.kind == PresetKind.FREEZE && prefs.read().lastFreezeMinutes == old) prefs.setLastFreezeMinutes(minutes)
                 scope.launch { withLock { publishLocked() } }
                 return true
             }
 
             override fun deletePreset(preset: Preset): Boolean {
                 val ok = store.deletePreset(preset.id)
+                if (ok && preset.kind == PresetKind.USAGE && prefs.read().lastUsageMinutes == preset.minutes) {
+                    store.usagePresets().firstOrNull()?.let { prefs.setLastUsageMinutes(it.minutes) }
+                }
+                if (ok && preset.kind == PresetKind.FREEZE && prefs.read().lastFreezeMinutes == preset.minutes) {
+                    store.freezePresets().firstOrNull()?.let { prefs.setLastFreezeMinutes(it.minutes) }
+                }
                 scope.launch { withLock { publishLocked() } }
                 return ok
             }
 
-            override fun setDefaultPreset(preset: Preset) {
-                store.setDefaultPreset(preset.kind, preset.id)
+            override fun lastUsageMinutes(): Int = prefs.read().lastUsageMinutes
+
+            override fun onUsageMinutesSelected(minutes: Int) {
+                if (store.usagePresets().none { it.minutes == minutes }) return
+                prefs.setLastUsageMinutes(minutes)
                 scope.launch { withLock { publishLocked() } }
             }
         }
@@ -137,6 +149,13 @@ object GuardEngine {
         refreshBackendInfoLocked(false)
         if (backendKind == FreezeBackend.Kind.NONE) refreshBackendInfoLocked(true)
         return backendKind
+    }
+
+    /** 当前冻结时长：最近一次选择的冻结时长仍在预设中就用它，否则退回第一个预设 */
+    private fun resolveFreezeMinutesLocked(): Int {
+        val last = prefs.read().lastFreezeMinutes
+        val presets = store.freezePresets()
+        return presets.firstOrNull { it.minutes == last }?.minutes ?: presets.firstOrNull()?.minutes ?: 20
     }
 
     private suspend fun reconcileBackendLocked() {
@@ -455,7 +474,7 @@ object GuardEngine {
                 continue
             }
             store.endSession(current.id, now, SessionEndReason.EXPIRED)
-            val freezeMin = store.defaultPreset(PresetKind.FREEZE)?.minutes ?: 20
+            val freezeMin = resolveFreezeMinutesLocked()
             val endAt = now + freezeMin * 60_000L
             val leaseId = createLeaseLocked(current.packageName, LeaseSource.TIMED_USAGE, current.id.toString(), null, now, endAt, endAt, now)
             val lease = store.getLease(leaseId) ?: continue
@@ -776,7 +795,7 @@ object GuardEngine {
         scope.launch {
             withLock {
                 val s = store.getActiveSessionForPackage(pkg) ?: return@withLock
-                val minutes = store.defaultPreset(PresetKind.FREEZE)?.minutes ?: 20
+                val minutes = resolveFreezeMinutesLocked()
                 manualFreezeLocked(listOf(pkg), minutes)
                 publishLocked()
             }
@@ -819,12 +838,13 @@ object GuardEngine {
         }
         store.getActiveSessionForPackage(pkg)?.let { store.endSession(it.id, now, SessionEndReason.MANUAL_FREEZE) }
         store.insertSession(pkg, now, now + minutes * 60_000L, minutes)
+        prefs.setLastUsageMinutes(minutes)
         publishLocked()
         null
     }
 
     suspend fun freezeNow(pkg: String, minutes: Int? = null): String? = withLock {
-        val m = minutes ?: (store.defaultPreset(PresetKind.FREEZE)?.minutes ?: 20)
+        val m = minutes ?: resolveFreezeMinutesLocked()
         val msg = manualFreezeLocked(listOf(pkg), m)
         publishLocked()
         msg
@@ -839,6 +859,7 @@ object GuardEngine {
     }
 
     private suspend fun manualFreezeLocked(pkgs: List<String>, minutes: Int): String? {
+        prefs.setLastFreezeMinutes(minutes)
         val now = Clock.now()
         val endAt = now + minutes * 60_000L
         val batch = UUID.randomUUID().toString()
@@ -897,20 +918,44 @@ object GuardEngine {
         val range = if (preset.kind == PresetKind.USAGE) 1..480 else 1..1440
         if (minutes !in range) return@withLock if (preset.kind == PresetKind.USAGE) "请输入 1–480 分钟" else "请输入 1–1440 分钟"
         if (store.getPresets(preset.kind).any { it.id != preset.id && it.minutes == minutes }) return@withLock "该时长已存在"
+        val old = preset.minutes
         store.updatePresetMinutes(preset.id, minutes)
+        // 若改的正是最近一次选择的时长，同步更新记住的值
+        if (preset.kind == PresetKind.USAGE && prefs.read().lastUsageMinutes == old) prefs.setLastUsageMinutes(minutes)
+        if (preset.kind == PresetKind.FREEZE && prefs.read().lastFreezeMinutes == old) prefs.setLastFreezeMinutes(minutes)
         publishLocked()
         null
     }
 
     suspend fun deletePreset(preset: Preset): String? = withLock {
         if (!store.deletePreset(preset.id)) return@withLock "至少保留一个时长"
+        // 删除的是最近一次选择项时，改记剩余列表里的第一个，避免记住已不存在的时长
+        when (preset.kind) {
+            PresetKind.USAGE -> if (prefs.read().lastUsageMinutes == preset.minutes) {
+                store.usagePresets().firstOrNull()?.let { prefs.setLastUsageMinutes(it.minutes) }
+            }
+            PresetKind.FREEZE -> if (prefs.read().lastFreezeMinutes == preset.minutes) {
+                store.freezePresets().firstOrNull()?.let { prefs.setLastFreezeMinutes(it.minutes) }
+            }
+        }
         publishLocked()
         null
     }
 
-    suspend fun setDefaultPreset(preset: Preset) {
+    /** 记住用户点选的使用时长（下次打开受管应用仍选中它） */
+    suspend fun selectUsageMinutes(minutes: Int) {
         withLock {
-            store.setDefaultPreset(preset.kind, preset.id)
+            if (store.usagePresets().none { it.minutes == minutes }) return@withLock
+            prefs.setLastUsageMinutes(minutes)
+            publishLocked()
+        }
+    }
+
+    /** 记住用户点选的冻结时长（下次手动冻结仍选中它） */
+    suspend fun selectFreezeMinutes(minutes: Int) {
+        withLock {
+            if (store.freezePresets().none { it.minutes == minutes }) return@withLock
+            prefs.setLastFreezeMinutes(minutes)
             publishLocked()
         }
     }
@@ -953,6 +998,16 @@ object GuardEngine {
     suspend fun deleteFreezeList(id: Long) {
         withLock {
             store.deleteFreezeList(id)
+            if (prefs.read().lastFreezeListId == id) prefs.setLastFreezeListId(0L)
+            publishLocked()
+        }
+    }
+
+    /** 记住最近一次套用的手动冻结名单（null 表示清除） */
+    suspend fun selectFreezeList(id: Long?) {
+        withLock {
+            if (id != null && store.getFreezeLists().none { it.id == id }) return@withLock
+            prefs.setLastFreezeListId(id ?: 0L)
             publishLocked()
         }
     }
@@ -1212,6 +1267,9 @@ object GuardEngine {
             put("unfreeze_notify", s.unfreezeNotify)
             put("theme_mode", s.themeMode.name)
             put("backend_pref", s.backendPref.name)
+            put("last_usage_minutes", s.lastUsageMinutes)
+            put("last_freeze_minutes", s.lastFreezeMinutes)
+            put("last_freeze_list_id", s.lastFreezeListId)
         })
         val raw = store.exportAll()
         val data = JSONObject()
@@ -1272,6 +1330,12 @@ object GuardEngine {
             prefs.setDelayMinutes(st.optInt("early_unfreeze_delay_minutes", 1).coerceIn(1, 60))
             prefs.setPrelock(st.optBoolean("prelock_on_warning", true))
             prefs.setUnfreezeNotify(st.optBoolean("unfreeze_notify", true))
+            val usagePresets = store.usagePresets()
+            val freezePresets = store.freezePresets()
+            prefs.setLastUsageMinutes(st.optInt("last_usage_minutes", 15).takeIf { v -> usagePresets.any { it.minutes == v } } ?: usagePresets.firstOrNull()?.minutes ?: 15)
+            prefs.setLastFreezeMinutes(st.optInt("last_freeze_minutes", 20).takeIf { v -> freezePresets.any { it.minutes == v } } ?: freezePresets.firstOrNull()?.minutes ?: 20)
+            val listId = st.optLong("last_freeze_list_id", 0L)
+            prefs.setLastFreezeListId(if (store.getFreezeLists().any { it.id == listId }) listId else 0L)
         }
         // 避免导入后当前时段计划被误补执行
         val wallNow = System.currentTimeMillis()
@@ -1298,6 +1362,9 @@ object GuardEngine {
         prefs.setUnfreezeNotify(true)
         prefs.setOnboardingDone(false)
         prefs.setFreezeConfirmShown(false)
+        prefs.setLastUsageMinutes(15)
+        prefs.setLastFreezeMinutes(20)
+        prefs.setLastFreezeListId(0L)
         AlarmScheduler.cancelAll(app)
         for (id in listOf(NotificationHelper.ID_SESSION, NotificationHelper.ID_FREEZE, NotificationHelper.ID_FINAL, NotificationHelper.ID_REQUEST, NotificationHelper.ID_RESULT, NotificationHelper.ID_ALERT, NotificationHelper.ID_EMERGENCY)) {
             NotificationHelper.cancel(app, id)

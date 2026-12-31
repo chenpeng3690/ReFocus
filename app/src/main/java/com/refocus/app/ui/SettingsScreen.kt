@@ -448,22 +448,20 @@ fun PresetsScreen(snapshot: Snapshot, vm: AppViewModel, onBack: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             PresetSection(
-                title = "本次使用时长", desc = "打开受管应用时供选择，默认项带“默认”标记",
+                title = "本次使用时长", desc = "打开受管应用时供选择；会自动记住最近一次选择",
                 items = snapshot.presetsUsage,
-                onSetDefault = { vm.actionQuiet { GuardEngine.setDefaultPreset(it) } },
                 onEdit = { editTarget = PresetKind.USAGE to it },
                 onDelete = { deleteTarget = PresetKind.USAGE to it }
             )
             PresetSection(
-                title = "冻结时长", desc = "手动冻结与限时到期后的冻结时长；默认项即到期后的冻结时长",
+                title = "冻结时长", desc = "手动冻结与限时到期冻结使用；会自动记住最近一次选择",
                 items = snapshot.presetsFreeze,
-                onSetDefault = { vm.actionQuiet { GuardEngine.setDefaultPreset(it) } },
                 onEdit = { editTarget = PresetKind.FREEZE to it },
                 onDelete = { deleteTarget = PresetKind.FREEZE to it }
             )
             RcButton("添加使用时长", { addKind = PresetKind.USAGE }, Modifier.fillMaxWidth(), primary = false, icon = R.drawable.ic_plus, height = 44.dp)
             RcButton("添加冻结时长", { addKind = PresetKind.FREEZE }, Modifier.fillMaxWidth(), primary = false, icon = R.drawable.ic_plus, height = 44.dp)
-            RcText("删除默认项后，列表顺序中的第一个剩余项会自动成为默认；至少保留一个预设。", 11.sp, c.text3, modifier = Modifier.padding(horizontal = 4.dp))
+            RcText("每组至少保留一个时长；删除最近选中的时长后，会自动改为记住剩余列表中的第一个。", 11.sp, c.text3, modifier = Modifier.padding(horizontal = 4.dp))
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -493,7 +491,7 @@ fun PresetsScreen(snapshot: Snapshot, vm: AppViewModel, onBack: () -> Unit) {
     deleteTarget?.let { (_, preset) ->
         RcDialog(
             title = "删除 ${preset.minutes} 分钟预设？",
-            message = if (preset.isDefault) "它是默认项，删除后将由列表中的第一个剩余项成为默认。" else "删除后不影响已产生的会话与租约。",
+            message = "删除后不影响已产生的会话与租约。",
             confirmText = "删除", onConfirm = {
                 deleteTarget = null
                 vm.action { GuardEngine.deletePreset(preset) }
@@ -505,10 +503,10 @@ fun PresetsScreen(snapshot: Snapshot, vm: AppViewModel, onBack: () -> Unit) {
 @Composable
 private fun PresetSection(
     title: String, desc: String, items: List<com.refocus.app.data.Preset>,
-    onSetDefault: (com.refocus.app.data.Preset) -> Unit,
     onEdit: (com.refocus.app.data.Preset) -> Unit,
     onDelete: (com.refocus.app.data.Preset) -> Unit
 ) {
+    val canDelete = items.size > 1
     val c = RcTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         RcSectionHeader(title)
@@ -519,21 +517,12 @@ private fun PresetSection(
                     if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
                     Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("${preset.minutes} 分钟", color = c.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        if (preset.isDefault) {
-                            Spacer(Modifier.width(7.dp))
-                            Text(
-                                "默认", color = c.blueDeep, fontSize = 9.5.sp, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(c.blueSoft).padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
                         Spacer(Modifier.weight(1f))
-                        if (!preset.isDefault) {
-                            SmallPillButton("设为默认", c.blueDeep, c.blueSoft) { onSetDefault(preset) }
-                            Spacer(Modifier.width(5.dp))
-                        }
                         RcIconButton(R.drawable.ic_edit, { onEdit(preset) }, size = 32.dp)
-                        Spacer(Modifier.width(5.dp))
-                        RcIconButton(R.drawable.ic_trash, { onDelete(preset) }, size = 32.dp, tint = c.text2)
+                        if (canDelete) {
+                            Spacer(Modifier.width(5.dp))
+                            RcIconButton(R.drawable.ic_trash, { onDelete(preset) }, size = 32.dp, tint = c.text2)
+                        }
                     }
                 }
                 Spacer(Modifier.height(4.dp))

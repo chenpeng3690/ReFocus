@@ -1,4 +1,4 @@
-# ReFocus 2.3（MIUIx 风格 · Release）
+# ReFocus 2.4.1（MIUIx 风格 · Release）
 
 按 `ReFocus-MIUIx-UI.html`（浅色）/ `ReFocus-MIUIx-UI-Dark.html`（深色）界面稿重建的 Android 应用：通过 Root 或 Shizuku 冻结应用，控制单次使用时长，支持手动冻结、冻结计划、三档提前解冻门槛；首页与通知栏下拉均可实时看到解冻倒计时。
 
@@ -6,7 +6,7 @@
 
 | 文件 / 目录 | 说明 |
 | --- | --- |
-| `ReFocus-v2.3.0-release.apk` | 可直接安装的 release APK（R8 混淆 + 资源压缩，约 1 MB，v2 签名） |
+| `ReFocus-v2.4.1-release.apk` | 可直接安装的 release APK（R8 混淆 + 资源压缩，约 1 MB，v2 签名） |
 | `ReFocus-产品与技术设计方案.md` | 产品与技术设计文档（v0.7） |
 | `ReFocus-MIUIx-UI.html` / `ReFocus-MIUIx-UI-Dark.html` | 界面稿（可切换主题，含倒计时演示） |
 | `app/src/main/java/com/refocus/app/` | 应用源码 |
@@ -59,7 +59,7 @@ export PATH=$JAVA_HOME/bin:$PATH
 ## 安装与首次配置
 
 ```bash
-/home/chenpeng/Android/Sdk/platform-tools/adb install -r ReFocus-v2.3.0-release.apk
+/home/chenpeng/Android/Sdk/platform-tools/adb install -r ReFocus-v2.4.1-release.apk
 ```
 
 首次打开进入引导页，按顺序完成：
@@ -75,7 +75,8 @@ export PATH=$JAVA_HOME/bin:$PATH
 
 - [ ] 引导页完成后首页状态卡显示“守护正常”（Root/Shizuku、无障碍、悬浮窗、通知四项绿色）
 - [ ] 首页右上角设置按钮 → 设置页切换外观（跟随系统/浅色/深色），全应用配色与首页倒计时卡片一致
-- [ ] 应用 → 受管应用：添加“微信/抖音”等，打开受管应用弹出底部时长卡片（含默认标记、长按菜单、+ 自定义）
+- [ ] 应用 → 受管应用：添加“微信/抖音”等，打开受管应用弹出底部时长卡片；单击切换时长、长按（约 0.65 秒）弹出修改/删除；不再有“默认”标记，下次打开自动选中上次选择的时长；每组至少保留一个时长
+- [ ] 应用 → 受管应用 / 手动冻结：时长选项单击只切换、不弹菜单；长按再弹修改/删除；手动冻结下次进入仍选中上次选择的冻结时长；点击过的冻结名单也会记住并在下次进入时自动套用
 - [ ] 选择 1 分钟 → 开始使用：首页出现使用中倒计时，同时通知栏出现“使用中”常驻倒计时通知（折叠显示剩余时间，展开显示大倒计时、进度条与“立即冻结”）；剩 60 秒时正常弹出最后一分钟提醒通知；到点应用被冻结后使用中通知自动消失并换成冻结倒计时
 - [ ] 首页出现“最近解冻”大倒计时与冻结列表进度条；通知栏出现冻结倒计时卡片，下拉展开可见逐应用图标、Chronometer 倒计时与进度条；全部解冻后该通知自动消失
 - [ ] 崩溃/重启 App 后无常驻“守护中”通知
@@ -100,5 +101,6 @@ export PATH=$JAVA_HOME/bin:$PATH
 - Android 14 起系统允许用户划掉 `ongoing` 的冻结倒计时通知；划掉后将在下一次冻结状态变化时重新出现；最后一分钟提醒与延迟解冻通知不受影响。
 - 最后一分钟只发通知，不再实现系统悬浮倒计时胶囊。
 - 折叠态通知卡片采用双行内容与最小高度 56dp（接近系统普通通知），避免 MIUI 的大圆角把矮卡片压成胶囊状。
+- 时长预设不再设置默认项：使用时长与冻结时长分别记住最近一次选择（保存于 SharedPreferences），点击为切换、长按（650ms）为编辑/删除，每组至少保留一个时长。
 - 冻结采用系统 `pm suspend`（Android 8+）：应用仍留在桌面，图标变灰且无法打开，不会像 `pm disable-user` 那样从桌面消失；解冻用 `pm unsuspend`。若其他应用已 suspend 该应用，ReFocus 不接管也不代为解冻。
 - 应用不申请网络权限，全部数据保存在本机 SQLite / SharedPreferences。

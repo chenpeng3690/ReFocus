@@ -10,12 +10,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
-import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -42,14 +39,14 @@ interface PickerHost {
     fun addOrSelectPreset(minutes: Int): Int?          // 返回最终选中的分钟数；非法/重复处理由宿主完成
     fun updatePresetMinutes(preset: Preset, minutes: Int): Boolean
     fun deletePreset(preset: Preset): Boolean
-    fun setDefaultPreset(preset: Preset)
+    fun lastUsageMinutes(): Int
+    fun onUsageMinutesSelected(minutes: Int)
 }
 
 /**
  * 系统浮层（经典 View 实现，保证在任意前台应用之上稳定显示）：
  * 1. 受管应用时长选择（底部卡片）
- * 2. 最后一分钟倒计时胶囊（可拖动）
- * 3. 已冻结拦截遮罩
+ * 2. 已冻结拦截遮罩
  */
 object OverlayController {
 
@@ -172,10 +169,12 @@ object OverlayController {
             if (pickerRoot != null) {
                 if (pickerPkg == pkg) return@post
                 pickerPkg = pkg
+                pickerSelectedId = -1L
                 rebuildPickerContent()
                 return@post
             }
             pickerPkg = pkg
+            pickerSelectedId = -1L
             val col = colors(c)
             val root = FrameLayout(c).apply {
                 setBackgroundColor(Color.parseColor("#73000000"))
@@ -239,8 +238,10 @@ object OverlayController {
         while (sheet.childCount > 1) sheet.removeViewAt(1)
 
         pickerPresets = host.usagePresets()
-        if (pickerPresets.none { it.id == pickerSelectedId } || pickerSelectedId == -1L) {
-            pickerSelectedId = pickerPresets.firstOrNull { it.isDefault }?.id ?: pickerPresets.firstOrNull()?.id ?: -1L
+        if (pickerSelectedId == -1L || pickerPresets.none { it.id == pickerSelectedId }) {
+            // 不再有默认项：恢复上次选择的时长，找不到则取第一个预设
+            pickerSelectedId = pickerPresets.firstOrNull { it.minutes == host.lastUsageMinutes() }?.id
+                ?: pickerPresets.firstOrNull()?.id ?: -1L
         }
         val label = AppProtection.appLabel(c, pkg)
 
@@ -292,13 +293,14 @@ object OverlayController {
                 val finalMinutes = host.addOrSelectPreset(minutes) ?: return@showCustomMinutesDialog
                 pickerPresets = host.usagePresets()
                 pickerSelectedId = pickerPresets.firstOrNull { it.minutes == finalMinutes }?.id ?: pickerSelectedId
+                host.onUsageMinutesSelected(finalMinutes)
                 rebuildPickerContent()
             } }
         }
         grid.addView(custom)
         sheet.addView(grid)
 
-        sheet.addView(tv(c, "长按预设可修改、设为默认或删除", 10f, col.text3).apply {
+        sheet.addView(tv(c, "点击切换时长，长按可修改或删除", 10f, col.text3).apply {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(c, 11) }
         })
@@ -338,14 +340,7 @@ object OverlayController {
     private fun presetCell(c: Context, col: C, p: Preset, cellW: Int, cellH: Int): TextView {
         val selected = p.id == pickerSelectedId
         return TextView(c).apply {
-            val sb = SpannableStringBuilder("${p.minutes} 分")
-            if (p.isDefault) {
-                val start = sb.length
-                sb.append(" 默认")
-                sb.setSpan(RelativeSizeSpan(0.72f), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                sb.setSpan(ForegroundColorSpan(if (selected) col.blueDeep else col.text3), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-            text = sb
+            text = "${p.minutes} 分"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTextColor(if (selected) col.blueDeep else col.text)
             gravity = Gravity.CENTER
@@ -356,13 +351,58 @@ object OverlayController {
                 width = cellW; height = cellH
                 setMargins(dp(c, 4), dp(c, 4), dp(c, 4), dp(c, 4))
             }
-            setOnClickListener {
-                pickerSelectedId = p.id
-                rebuildPickerContent()
-            }
-            setOnLongClickListener {
-                showPresetMenu(c, col, p)
-                true
+            setTapAndLongPress(
+                onTap = {
+                    pickerSelectedId = p.id
+                    host.onUsageMinutesSelected(p.minutes)
+                    rebuildPickerContent()
+                },
+                onLongPress = { showPresetMenu(c, col, p) }
+            )
+        }
+    }
+
+    /** 单击立即响应，长按使用更长的阈值（默认 500ms 容易误触） */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun View.setTapAndLongPress(longPressMs: Long = 650L, onTap: () -> Unit, onLongPress: (() -> Unit)? = null) {
+        if (onLongPress == null) {
+            setOnClickListener { onTap() }
+            return
+        }
+        isClickable = true
+        var longPressed = false
+        var pending: Runnable? = null
+        setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    longPressed = false
+                    v.isPressed = true
+                    val r = Runnable {
+                        if (!longPressed) {
+                            longPressed = true
+                            v.isPressed = false
+                            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            onLongPress()
+                        }
+                    }
+                    pending = r
+                    v.postDelayed(r, longPressMs)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    pending?.let { v.removeCallbacks(it) }
+                    pending = null
+                    v.isPressed = false
+                    if (!longPressed) onTap()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    pending?.let { v.removeCallbacks(it) }
+                    pending = null
+                    v.isPressed = false
+                    true
+                }
+                else -> true
             }
         }
     }
@@ -387,21 +427,17 @@ object OverlayController {
                 setOnClickListener { dialog.dismiss(); onClick() }
             })
         }
-        if (!p.isDefault) action("设为默认", col.text) {
-            host.setDefaultPreset(p)
-            pickerPresets = host.usagePresets()
-            rebuildPickerContent()
-        }
         action("修改数值", col.text) {
             showInputDialog(c, "修改时长（1–480 分钟）", p.minutes.toString()) { value ->
                 if (host.updatePresetMinutes(p, value)) {
                     pickerPresets = host.usagePresets()
                     pickerSelectedId = p.id
+                    host.onUsageMinutesSelected(value)
                     rebuildPickerContent()
                 }
             }
         }
-        action("删除", col.red) {
+        if (pickerPresets.size > 1) action("删除", col.red) {
             if (host.deletePreset(p)) {
                 pickerPresets = host.usagePresets()
                 if (pickerSelectedId == p.id) pickerSelectedId = -1L
